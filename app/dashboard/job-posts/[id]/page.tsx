@@ -10,6 +10,8 @@ import { ApplicationOverview } from '@/components/jobs/application-overview'
 import { ApplicationTimeline } from '@/components/jobs/application-timeline'
 import { buildApplicationTimeline, followUpSummary, type TimelineEmail } from '@/lib/timeline/build'
 import { followUpTimeZone, sendWindowLabel } from '@/lib/followups/schedule'
+import { findJobsWithSameRecruiterEmail } from '@/lib/jobs/recruiter-overlap'
+import { RecruiterOverlapNotice } from '@/components/jobs/recruiter-overlap-notice'
 
 export default async function JobReviewPage({ params }: { params: Promise<{ id: string }> }) {
     const { id } = await params
@@ -103,6 +105,9 @@ export default async function JobReviewPage({ params }: { params: Promise<{ id: 
         ? { subject: sent.subject, toEmail: sent.to_email, sentAt: sent.sent_at ?? sent.updated_at }
         : null
 
+    const overlapEmail = job.recruiter_email ?? pending?.to_email ?? null
+    const overlapJobs = await findJobsWithSameRecruiterEmail(supabase, user.id, overlapEmail, job.id)
+
     return (
         <div className="mx-auto max-w-5xl space-y-6">
             <Button variant="ghost" size="sm" asChild className="-ml-3">
@@ -128,6 +133,8 @@ export default async function JobReviewPage({ params }: { params: Promise<{ id: 
                 resumeName={usedResume?.file_name ?? null}
                 repliedAt={job.replied_at ?? null}
             />
+
+            {overlapEmail && <RecruiterOverlapNotice email={overlapEmail} jobs={overlapJobs} />}
 
             <DraftReview
                 key={draft?.id ?? 'no-draft'}

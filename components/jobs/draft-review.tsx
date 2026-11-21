@@ -18,7 +18,10 @@ import { Textarea } from '@/components/ui/textarea'
 import { useToast } from '@/hooks/use-toast'
 import { cn } from '@/lib/utils'
 import type { JobStatus } from '@/lib/types/jobs'
+import type { RecruiterOverlapJob } from '@/lib/jobs/recruiter-overlap'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { STATUS_CONFIG } from './job-meta'
+import { RecruiterOverlapList } from './recruiter-overlap-notice'
 
 export interface DraftView {
     id: string
@@ -69,6 +72,7 @@ export function DraftReview({ job, draft, sent, resumeName, sendWindowLabel }: D
     const [confirmRegenerate, setConfirmRegenerate] = useState(false)
     const [regenerateNote, setRegenerateNote] = useState('')
     const [sendWhen, setSendWhen] = useState<'now' | 'window'>('now')
+    const [priorApplications, setPriorApplications] = useState<RecruiterOverlapJob[] | null>(null)
     const [isSaving, startSaving] = useTransition()
     const [isSending, startSending] = useTransition()
     const [isGenerating, startGenerating] = useTransition()
@@ -99,10 +103,15 @@ export function DraftReview({ job, draft, sent, resumeName, sendWindowLabel }: D
         setBody(saved.body)
     }
 
-    const send = () => {
+    const send = (force = false) => {
         setConfirmSend(false)
         startSending(async () => {
-            const result = await sendJobEmail(job.id, sendWhen)
+            const result = await sendJobEmail(job.id, sendWhen, { force })
+            if (result.success && result.data?.status === 'already_applied') {
+                setPriorApplications(result.data.priorJobs)
+                return
+            }
+            setPriorApplications(null)
             if (result.success) {
                 toast(
                     sendWhen === 'window'
@@ -335,6 +344,24 @@ export function DraftReview({ job, draft, sent, resumeName, sendWindowLabel }: D
                                             <p className="text-xs text-muted-foreground">Next window: {sendWindowLabel}.</p>
                                         )}
 
+                                        {priorApplications && (
+                                            <Alert>
+                                                <AlertTitle>You already applied to {recipient}</AlertTitle>
+                                                <AlertDescription>
+                                                    <RecruiterOverlapList jobs={priorApplications} />
+                                                    <div className="mt-2 flex gap-2">
+                                                        <Button type="button" size="sm" onClick={() => send(true)} disabled={isSending}>
+                                                            {isSending && <Loader2 className="animate-spin" />}
+                                                            {sendWhen === 'window' ? 'Schedule anyway' : 'Send anyway'}
+                                                        </Button>
+                                                        <Button type="button" size="sm" variant="outline" onClick={() => setPriorApplications(null)} disabled={isSending}>
+                                                            Cancel
+                                                        </Button>
+                                                    </div>
+                                                </AlertDescription>
+                                            </Alert>
+                                        )}
+
                                         {sendBlocker && <p className="text-xs text-muted-foreground">{sendBlocker}</p>}
 
                                         <Button className="w-full" onClick={() => setConfirmSend(true)} disabled={!canSend || isSending}>
@@ -387,7 +414,7 @@ export function DraftReview({ job, draft, sent, resumeName, sendWindowLabel }: D
                         : `It will be sent to ${recipient} with ${resumeName}. Once SMTP accepts it, it cannot be recalled from here.`
                 }
                 confirmLabel={draft?.kind === 'application' && sendWhen === 'window' ? 'Schedule' : 'Send'}
-                onConfirm={send}
+                onConfirm={() => send()}
             />
 
             <Dialog open={confirmRegenerate} onOpenChange={setConfirmRegenerate}>

@@ -9,6 +9,7 @@ import { createApplicationDraft, createFollowUpDraft, ensureJobAnalysis, getOwne
 import { hashJobDescription } from '@/lib/harness/analyze-job';
 import { applyRecruiterEmailLock } from '@/lib/jobs/editable';
 import { revertStatusAfterKeepFollowingUp } from '@/lib/jobs/reply-review';
+import { findJobsWithSameRecruiterEmail, splitOverlap, type RecruiterOverlapJob } from '@/lib/jobs/recruiter-overlap';
 import { sendApplicationEmail } from '@/lib/mail/send';
 import { followUpTimeZone, jitteredSendSlot } from '@/lib/followups/schedule';
 import type { ActionResult } from '@/lib/types/actions';
@@ -177,16 +178,23 @@ export async function generateFollowUpDraft(jobId: string): Promise<ActionResult
 }
 
 // Sends the newest unsent draft for a job: the application, or a follow-up if one is waiting.
+export type SendJobEmailResult =
+    | { status: 'sent' | 'scheduled'; emailId: string }
+    | { status: 'already_applied'; priorJobs: RecruiterOverlapJob[] };
+
+// Refuses by default when an application was already sent to the same address from another job;
+// pass force: true after the user confirms "Send anyway". Follow-ups are never blocked by this.
 export async function sendJobEmail(
     jobId: string,
-    when: 'now' | 'window' = 'now'
-): Promise<ActionResult<{ emailId: string }>> {
+    when: 'now' | 'window' = 'now',
+    options: { force?: boolean } = {}
+): Promise<ActionResult<SendJobEmailResult>> {
     try {
         const { supabase, user } = await requireUser();
 
         const { data: draft, error } = await supabase
             .from('application_emails')
-            .select('id')
+            .select('id, kind, to_email')
             .eq('job_id', jobId)
             .eq('user_id', user.id)
             .in('status', ['draft', 'failed'])
@@ -196,6 +204,14 @@ export async function sendJobEmail(
 
         if (error) throw error;
         if (!draft) return { success: false, message: 'There is no draft to send for this job' };
+
+        if (draft.kind === 'application' && !options.force) {
+            const overlap = await findJobsWithSameRecruiterEmail(supabase, user.id, draft.to_email, jobId);
+            const { applied } = splitOverlap(overlap);
+            if (applied.length > 0) {
+                return { success: true, data: { status: 'already_applied', priorJobs: applied } };
+            }
+        }
 
         if (when === 'window') {
             const dueAt = jitteredSendSlot(new Date(), followUpTimeZone());
@@ -212,12 +228,12 @@ export async function sendJobEmail(
             if (!scheduled) return { success: false, message: 'This email is already being sent or was sent' };
 
             revalidateApplicationPaths(jobId);
-            return { success: true, data: { emailId: scheduled.id } };
+            return { success: true, data: { status: 'scheduled', emailId: scheduled.id } };
         }
 
         const sent = await sendApplicationEmail(supabase, user.id, draft.id);
         revalidateApplicationPaths(jobId);
-        return { success: true, data: { emailId: sent.id } };
+        return { success: true, data: { status: 'sent', emailId: sent.id } };
     } catch (error) {
         return failure(error, 'The email could not be sent');
     }

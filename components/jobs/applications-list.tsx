@@ -40,6 +40,11 @@ export function ApplicationsList({ page, query }: ApplicationsListProps) {
         startSending(async () => {
             const result = await sendJobEmail(job.id)
             setSendingId(null)
+            if (result.success && result.data?.status === 'already_applied') {
+                toast({ title: 'Already applied to this address', description: 'Review it on the application page before sending.' })
+                router.push(`/dashboard/job-posts/${job.id}`)
+                return
+            }
             if (result.success) {
                 toast({ title: 'Email sent', description: `Sent to ${job.recruiter_email ?? 'the recruiter'}.` })
                 router.refresh()
