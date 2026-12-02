@@ -18,6 +18,11 @@ import type { Job } from '@/lib/types/jobs';
 // Limit for id-only lookups. Beyond this, the follow-up and sort results are truncated and the list says so.
 const LIGHT_LIMIT = 1000;
 const OPTION_LIMIT = 5000;
+// Every jobs column except the cached analysis JSON, which the list and its details dialog never read.
+const LIST_COLUMNS = 'id, user_id, raw_post, title, company, recruiter_name, recruiter_email, location, work_type, experience, skills, timings, thread_id, status, sent_at, follow_up_date, follow_up_count, analysis_version, analysis_hash, analyzed_at, replied_at, reply_message_id, reply_match, reply_classification, last_inbound_message_id, dismissed_at, deleted_at, created_at';
+const EMAIL_COLUMNS = 'id, job_id, user_id, kind, follow_up_number, status, due_at, sent_at, attempts, error_code, created_at';
+// The page's emails come back embedded in the same request instead of a second round trip.
+const LIST_SELECT = `${LIST_COLUMNS}, application_emails(${EMAIL_COLUMNS})`;
 
 const FOLLOW_UP_FILTER: Record<'scheduled' | 'failed' | 'cancelled', FollowUpFilter> = {
     scheduled: 'upcoming',
@@ -86,8 +91,7 @@ async function loadListing(supabase: SupabaseClient, userId: string, query: List
         ? await pageBySoonestFollowUp(supabase, userId, query, followUpJobIds)
         : await pageByColumn(supabase, userId, query, followUpJobIds);
 
-    const ownIds = listing.jobs.filter((job) => job.user_id === userId).map((j) => j.id);
-    const emailsByJob = await emailsFor(supabase, userId, ownIds);
+    const emailsByJob = splitEmbeddedEmails(listing.jobs, userId);
     return { listing, emailsByJob };
 }
 
@@ -145,7 +149,7 @@ async function pageByColumn(
 ) {
     const fetchPage = (page: number) => {
         const from = (page - 1) * PAGE_SIZE;
-        return ordered(jobsQuery(supabase, userId, query, followUpJobIds, '*', true), query.sort).range(from, from + PAGE_SIZE - 1);
+        return ordered(jobsQuery(supabase, userId, query, followUpJobIds, LIST_SELECT, true), query.sort).range(from, from + PAGE_SIZE - 1);
     };
 
     const first = await fetchPage(query.page);
@@ -175,18 +179,20 @@ async function pageBySoonestFollowUp(
     query: ListQuery,
     followUpJobIds: ReadonlySet<string> | null
 ) {
-    const { data: candidateRows, error } = await jobsQuery(supabase, userId, query, followUpJobIds, 'id, created_at, user_id').limit(LIGHT_LIMIT);
+    const [{ data: candidateRows, error }, { data: scheduled, error: scheduleError }] = await Promise.all([
+        jobsQuery(supabase, userId, query, followUpJobIds, 'id, created_at, user_id').limit(LIGHT_LIMIT),
+        supabase
+            .from('application_emails')
+            .select('job_id, due_at')
+            .eq('user_id', userId)
+            .eq('kind', 'follow_up')
+            .eq('status', 'scheduled')
+            .not('due_at', 'is', null)
+            .limit(LIGHT_LIMIT),
+    ]);
     if (error) throw new Error(`Could not load applications: ${error.message}`);
     const candidates = (candidateRows ?? []) as unknown as { id: string; created_at: string; user_id: string }[];
 
-    const { data: scheduled, error: scheduleError } = await supabase
-        .from('application_emails')
-        .select('job_id, due_at')
-        .eq('user_id', userId)
-        .eq('kind', 'follow_up')
-        .eq('status', 'scheduled')
-        .not('due_at', 'is', null)
-        .limit(LIGHT_LIMIT);
     if (scheduleError) throw new Error(`Could not load follow-ups: ${scheduleError.message}`);
 
     const nextDue = new Map<string, string>();
@@ -208,7 +214,7 @@ async function pageBySoonestFollowUp(
         return { jobs: [] as Job[], total, page: window.page, totalPages: window.totalPages, truncated: total >= LIGHT_LIMIT };
     }
 
-    const { data: fullRows, error: fullError } = await jobsQuery(supabase, userId, query, followUpJobIds, '*').in('id', pageIds);
+    const { data: fullRows, error: fullError } = await jobsQuery(supabase, userId, query, followUpJobIds, LIST_SELECT).in('id', pageIds);
     if (fullError) throw new Error(`Could not load applications: ${fullError.message}`);
     const loaded = (fullRows ?? []) as unknown as Job[];
 
@@ -240,22 +246,12 @@ async function followUpJobIdsFor(supabase: SupabaseClient, userId: string, statu
     return new Set(jobIdsWithFollowUp(data ?? [], userId, FOLLOW_UP_FILTER[state]));
 }
 
-async function emailsFor(supabase: SupabaseClient, userId: string, jobIds: string[]): Promise<Map<string, DashboardEmail[]>> {
+// Moves the embedded emails off each job row into a map, keeping only the user's own rows.
+function splitEmbeddedEmails(jobs: Job[], userId: string): Map<string, DashboardEmail[]> {
     const byJob = new Map<string, DashboardEmail[]>();
-    if (jobIds.length === 0) return byJob;
-
-    const { data, error } = await supabase
-        .from('application_emails')
-        .select('id, job_id, user_id, kind, follow_up_number, status, due_at, sent_at, attempts, error_code, created_at')
-        .eq('user_id', userId)
-        .in('job_id', jobIds);
-    if (error) throw new Error(`Could not load application emails: ${error.message}`);
-
-    for (const row of (data ?? []) as DashboardEmail[]) {
-        if (row.user_id !== userId) continue;
-        const list = byJob.get(row.job_id) ?? [];
-        list.push(row);
-        byJob.set(row.job_id, list);
+    for (const job of jobs as (Job & { application_emails?: DashboardEmail[] })[]) {
+        byJob.set(job.id, (job.application_emails ?? []).filter((row) => row.user_id === userId));
+        delete job.application_emails;
     }
     return byJob;
 }
