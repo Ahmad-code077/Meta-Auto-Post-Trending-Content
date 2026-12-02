@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect } from 'react'
-import Link from 'next/link'
+import Link, { useLinkStatus } from 'next/link'
+import { Loader2, type LucideIcon } from 'lucide-react'
 import { usePathname } from 'next/navigation'
 import { cn } from '@/lib/utils'
 import { NAV_SECTIONS } from '@/lib/nav'
@@ -49,7 +50,7 @@ export default function DashboardSidebar() {
                                         : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
                                 )}
                             >
-                                <Icon className="h-4 w-4 shrink-0" />
+                                <NavLinkIcon icon={Icon} />
                                 <span>{item.label}</span>
                             </Link>
                         )
@@ -99,4 +100,10 @@ export default function DashboardSidebar() {
             </aside>
         </>
     )
+}
+
+// Shows a spinner from the moment a link is clicked, including when Next.js skips the loading screen.
+function NavLinkIcon({ icon: Icon }: { icon: LucideIcon }) {
+    const { pending } = useLinkStatus()
+    return pending ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" /> : <Icon className="h-4 w-4 shrink-0" />
 }
