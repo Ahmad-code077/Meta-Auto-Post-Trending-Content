@@ -1,4 +1,4 @@
-import { Briefcase, FileText, Lightbulb, LayoutDashboard, ListChecks, Plus, UserRound, type LucideIcon } from 'lucide-react'
+import { Briefcase, FileText, Lightbulb, LayoutDashboard, ListChecks, Plus, StickyNote, UserRound, type LucideIcon } from 'lucide-react'
 
 // Single source of truth for the dashboard navigation.
 // The sidebar and the header title both read from here.
@@ -20,6 +20,7 @@ export const NAV_SECTIONS: NavSection[] = [
         title: 'Profile',
         items: [
             { label: 'Profile', href: '/dashboard/profile', icon: UserRound },
+            { label: 'Notes', href: '/dashboard/notes', icon: StickyNote },
         ],
     },
     {
