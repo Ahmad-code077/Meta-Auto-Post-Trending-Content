@@ -5,7 +5,7 @@ import { DismissedJobsList } from '@/components/jobs/dismissed-jobs-list'
 import { DeletedJobsList } from '@/components/jobs/deleted-jobs-list'
 import { Button } from '@/components/ui/button'
 import { buildCommandCenter, type DashboardEmail, type DashboardJob } from '@/lib/dashboard/command-center'
-import { requireUser } from '@/lib/supabase/server'
+import { requirePageUser } from '@/lib/supabase/server'
 
 // Two queries for the whole dashboard, both scoped to the signed-in user. Everything else is derived in memory,
 // so the page does not run one query per application.
@@ -17,7 +17,7 @@ export default async function ApplicationsDashboardPage({
     const { dismissed, deleted } = await searchParams
     const showDismissed = dismissed === '1'
     const showDeleted = deleted === '1'
-    const { supabase, user } = await requireUser()
+    const { supabase, user } = await requirePageUser()
 
     const [jobsResult, emailsResult] = await Promise.all([
         supabase

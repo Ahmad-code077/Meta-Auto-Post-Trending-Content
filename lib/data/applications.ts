@@ -51,20 +51,16 @@ export async function loadApplicationsPage(
     userId: string,
     query: ListQuery
 ): Promise<ApplicationsPage> {
-    const options = await loadFilterOptions(supabase, userId);
-
-    const followUpJobIds = await followUpJobIdsFor(supabase, userId, query.status);
-    if (followUpJobIds && followUpJobIds.size === 0) {
+    const [options, listed] = await Promise.all([
+        loadFilterOptions(supabase, userId),
+        loadListing(supabase, userId, query),
+    ]);
+    if (!listed) {
         return emptyPage(query.page, options);
     }
 
-    const listing = query.sort === 'next_follow_up'
-        ? await pageBySoonestFollowUp(supabase, userId, query, followUpJobIds)
-        : await pageByColumn(supabase, userId, query, followUpJobIds);
-
+    const { listing, emailsByJob } = listed;
     const jobs = listing.jobs.filter((job) => job.user_id === userId);
-
-    const emailsByJob = await emailsFor(supabase, userId, jobs.map((j) => j.id));
     const rows: ListRow[] = jobs.map((job) => ({
         job,
         card: buildApplicationCard(job, emailsByJob.get(job.id) ?? []),
@@ -79,6 +75,20 @@ export async function loadApplicationsPage(
         truncated: listing.truncated,
         options,
     };
+}
+
+// Null when a follow-up filter matches no jobs, so the page is empty without querying the jobs table.
+async function loadListing(supabase: SupabaseClient, userId: string, query: ListQuery) {
+    const followUpJobIds = await followUpJobIdsFor(supabase, userId, query.status);
+    if (followUpJobIds && followUpJobIds.size === 0) return null;
+
+    const listing = query.sort === 'next_follow_up'
+        ? await pageBySoonestFollowUp(supabase, userId, query, followUpJobIds)
+        : await pageByColumn(supabase, userId, query, followUpJobIds);
+
+    const ownIds = listing.jobs.filter((job) => job.user_id === userId).map((j) => j.id);
+    const emailsByJob = await emailsFor(supabase, userId, ownIds);
+    return { listing, emailsByJob };
 }
 
 // The filter, search and scope, applied to the jobs table. The same definitions are used for every sort.

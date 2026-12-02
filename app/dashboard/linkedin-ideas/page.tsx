@@ -1,9 +1,9 @@
 import { IdeaBoard } from '@/components/linkedin/idea-board'
-import { requireUser } from '@/lib/supabase/server'
+import { requirePageUser } from '@/lib/supabase/server'
 import type { Idea } from '@/lib/types/linkedin-ideas'
 
 export default async function LinkedInIdeasPage() {
-    const { supabase, user } = await requireUser()
+    const { supabase, user } = await requirePageUser()
 
     const { data, error } = await supabase
         .from('linkedin_ideas')

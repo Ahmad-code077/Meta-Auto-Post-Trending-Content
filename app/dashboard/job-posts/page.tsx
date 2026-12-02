@@ -3,7 +3,7 @@ import { ApplicationsList } from '@/components/jobs/applications-list'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { parseListQuery } from '@/lib/applications/list'
 import { loadApplicationsPage } from '@/lib/data/applications'
-import { requireUser } from '@/lib/supabase/server'
+import { requirePageUser } from '@/lib/supabase/server'
 
 // The applications list. Filters, search, sort and page live in the URL and are applied on the server.
 // Invalid values fall back to the defaults, so a bad or old link still shows results.
@@ -13,7 +13,7 @@ export default async function JobPostsPage({
     searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
     const query = parseListQuery(await searchParams)
-    const { supabase, user } = await requireUser()
+    const { supabase, user } = await requirePageUser()
     const page = await loadApplicationsPage(supabase, user.id, query)
 
     return (

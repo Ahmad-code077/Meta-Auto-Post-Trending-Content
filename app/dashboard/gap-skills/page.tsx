@@ -4,14 +4,14 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { aggregateGapSkills } from '@/lib/harness/gap-skills'
 import { ANALYSIS_VERSION } from '@/lib/harness/analyze-job'
-import { requireUser } from '@/lib/supabase/server'
+import { requirePageUser } from '@/lib/supabase/server'
 import { loadProfile } from '@/lib/data/profile'
 import type { JobAnalysis } from '@/lib/types/jobs'
 
 // Read-only. Recomputed live from the current profile on every load -- adding a skill or an alias
 // makes the matching gap disappear immediately, with no snapshot to go stale.
 export default async function GapSkillsPage() {
-    const { supabase, user } = await requireUser()
+    const { supabase, user } = await requirePageUser()
 
     const [profile, jobsResult] = await Promise.all([
         loadProfile(supabase, user.id),

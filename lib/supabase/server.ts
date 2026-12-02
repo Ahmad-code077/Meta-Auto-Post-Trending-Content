@@ -1,5 +1,7 @@
 import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
+import { redirect } from 'next/navigation'
+import { cache } from 'react'
 
 // Use in every server action that reads or writes user data.
 // The proxy only guards page navigations, so each action re-checks the session.
@@ -13,6 +15,20 @@ export async function requireUser() {
 
     return { supabase, user }
 }
+
+// For Server Component reads only. getClaims() verifies the JWT signature locally (asymmetric keys),
+// avoiding a round trip to Supabase Auth on every navigation. Writes stay on requireUser().
+export const requirePageUser = cache(async () => {
+    const supabase = await createClient()
+    const { data } = await supabase.auth.getClaims()
+    const claims = data?.claims
+
+    if (!claims?.sub) {
+        redirect('/login')
+    }
+
+    return { supabase, user: { id: claims.sub, email: claims.email ?? null } }
+})
 
 export async function createClient() {
     const cookieStore = await cookies()

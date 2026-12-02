@@ -1,5 +1,6 @@
 import { Suspense } from 'react'
 import { getDeletablePostsCount, getPosts } from '@/lib/data/posts'
+import { requirePageUser } from '@/lib/supabase/server'
 import PostsTable from '@/components/posts/posts-table'
 import FilterBar from '@/components/posts/filter-bar'
 import Pagination from '@/components/posts/pagination'
@@ -20,7 +21,7 @@ interface DashboardPageProps {
 }
 
 export default async function DashboardPage({ searchParams }: DashboardPageProps) {
-    const params = await searchParams
+    const [params, { supabase, user }] = await Promise.all([searchParams, requirePageUser()])
 
     const status = VALID_STATUSES.includes(params.status as FilterStatus)
         ? (params.status as FilterStatus)
@@ -29,7 +30,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
     const page = Math.max(1, parseInt(params.page ?? '', 10) || 1)
 
     const [{ posts, meta }, deletablePostsCount] = await Promise.all([
-        getPosts({
+        getPosts(supabase, user.id, {
             page,
             status,
             search: params.search,
@@ -37,7 +38,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
             dateTo: params.dateTo,
             pageSize: 10,
         }),
-        getDeletablePostsCount(),
+        getDeletablePostsCount(supabase, user.id),
     ])
 
     return (

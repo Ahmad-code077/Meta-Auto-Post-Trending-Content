@@ -1,19 +1,15 @@
-import { createClient } from '@/lib/supabase/server'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { Post, PostsResponse, Filters, PostStatus } from '@/lib/types/posts'
 
 const RETENTION_MS = 24 * 60 * 60 * 1000
 
 // Count of posts that deleteOldPosts would remove.
-export async function getDeletablePostsCount(): Promise<number> {
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return 0
-
+export async function getDeletablePostsCount(supabase: SupabaseClient, userId: string): Promise<number> {
     const cutoff = new Date(Date.now() - RETENTION_MS).toISOString()
     const { count, error } = await supabase
         .from('posts')
         .select('id', { count: 'exact', head: true })
-        .eq('user_id', user.id)
+        .eq('user_id', userId)
         .lt('created_at', cutoff)
         .neq('status', 'published')
 
@@ -25,14 +21,7 @@ export async function getDeletablePostsCount(): Promise<number> {
     return count ?? 0
 }
 
-export async function getPosts(filters: Filters = {}): Promise<PostsResponse> {
-    const supabase = await createClient()
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
-
-    if (authError || !user) {
-        console.error('Authentication error:', authError)
-        throw new Error('Unauthorized: Please log in to view posts')
-    }
+export async function getPosts(supabase: SupabaseClient, userId: string, filters: Filters = {}): Promise<PostsResponse> {
     let query = supabase
         .from('posts')
         .select('*', { count: 'exact' })
@@ -53,7 +42,7 @@ export async function getPosts(filters: Filters = {}): Promise<PostsResponse> {
     if (filters.dateTo) {
         query = query.lte('created_at', filters.dateTo)
     }
-    query = query.eq('user_id', user.id)
+    query = query.eq('user_id', userId)
 
     // Pagination
     const page = filters.page || 1
